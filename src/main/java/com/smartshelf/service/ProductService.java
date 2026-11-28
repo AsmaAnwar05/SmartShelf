@@ -1,44 +1,37 @@
 package com.smartshelf.service;
 
 import com.smartshelf.dao.BatchDAO;
-import com.smartshelf.dao.CategoryDAO;
 import com.smartshelf.dao.ProductDAO;
+import com.smartshelf.model.Batch;
 import com.smartshelf.model.Product;
 import com.smartshelf.util.InventoryUtils;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 
 public class ProductService {
 
     private final ProductDAO productDAO;
-    private final CategoryDAO categoryDAO;
     private final BatchDAO batchDAO;
 
     public ProductService() {
         productDAO = new ProductDAO();
-        categoryDAO = new CategoryDAO();
         batchDAO = new BatchDAO();
     }
 
-    public ProductService(ProductDAO productDAO, CategoryDAO categoryDAO,
-                          BatchDAO batchDAO) {
+    public ProductService(ProductDAO productDAO, BatchDAO batchDAO) {
         this.productDAO = productDAO;
-        this.categoryDAO = categoryDAO;
         this.batchDAO = batchDAO;
     }
 
-    public boolean addProduct(int categoryId, String name, String brand,
+    public boolean addProduct(String name,
                               BigDecimal purchasePrice, BigDecimal sellingPrice,
                               int lowStockThreshold) {
-
-        validateProduct(categoryId, name, purchasePrice,
-                sellingPrice, lowStockThreshold);
+        validateProduct(name, purchasePrice, sellingPrice, lowStockThreshold);
 
         Product product = new Product();
-        product.setCategoryId(categoryId);
         product.setProductName(name.trim());
-        product.setBrand(brand == null ? "" : brand.trim());
         product.setPurchasePrice(purchasePrice);
         product.setOriginalSellingPrice(sellingPrice);
         product.setLowStockThreshold(lowStockThreshold);
@@ -58,16 +51,12 @@ public class ProductService {
         return productDAO.search(keyword == null ? "" : keyword.trim());
     }
 
-    public List<Product> getProductsByCategory(int categoryId) {
-        return productDAO.findByCategory(categoryId);
-    }
-
     public boolean updateProduct(Product product) {
         if (product == null) {
             throw new IllegalArgumentException("Product is required.");
         }
 
-        validateProduct(product.getCategoryId(), product.getProductName(),
+        validateProduct(product.getProductName(), product.getBrand(),
                 product.getPurchasePrice(), product.getOriginalSellingPrice(),
                 product.getLowStockThreshold());
 
@@ -79,47 +68,59 @@ public class ProductService {
     }
 
     public boolean deleteProduct(int productId) {
-        if (productDAO.findById(productId) == null) {
-            throw new IllegalArgumentException("Product not found.");
-        }
-
         if (!batchDAO.findByProduct(productId).isEmpty()) {
-            throw new IllegalStateException("Cannot delete a product while batches exist.");
+            throw new IllegalStateException("Delete product batches first.");
         }
-
         return productDAO.delete(productId);
     }
 
     public int getAvailableStock(int productId) {
-        if (productDAO.findById(productId) == null) {
-            throw new IllegalArgumentException("Product not found.");
-        }
-
-        return InventoryUtils.getAvailableStock(batchDAO.findByProduct(productId));
+        return InventoryUtils.getAvailableStock(batchDAO.findAvailableByProduct(productId));
     }
 
-    private void validateProduct(int categoryId, String name,
-                                 BigDecimal purchasePrice,
+    // Product filter: products having at least one batch expiring within 7 days.
+    public List<Product> getExpiringSoonProducts() {
+        List<Product> result = new ArrayList<>();
+
+        for (Product product : productDAO.findAll()) {
+            for (Batch batch : batchDAO.findAvailableByProduct(product.getProductId())) {
+                if (InventoryUtils.isExpiringSoon(batch.getExpiryDate())) {
+                    result.add(product);
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    // Product filter: total unexpired stock is at/below the product threshold.
+    public List<Product> getLowStockProducts() {
+        List<Product> result = new ArrayList<>();
+
+        for (Product product : productDAO.findAll()) {
+            int quantity = InventoryUtils.getAvailableStock(
+                    batchDAO.findAvailableByProduct(product.getProductId()));
+
+            if (quantity <= product.getLowStockThreshold()) {
+                result.add(product);
+            }
+        }
+        return result;
+    }
+
+    private void validateProduct(String name, BigDecimal purchasePrice,
                                  BigDecimal sellingPrice, int threshold) {
-
-        if (categoryDAO.findById(categoryId) == null) {
-            throw new IllegalArgumentException("Select an existing category.");
-        }
-
         if (name == null || name.trim().isEmpty()) {
-            throw new IllegalArgumentException("Product name cannot be empty.");
+            throw new IllegalArgumentException("Product name is required.");
         }
-
-        if (purchasePrice == null || purchasePrice.signum() < 0) {
-            throw new IllegalArgumentException("Purchase price cannot be negative.");
+        if (purchasePrice == null || purchasePrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Invalid purchase price.");
         }
-
-        if (sellingPrice == null || sellingPrice.signum() < 0) {
-            throw new IllegalArgumentException("Selling price cannot be negative.");
+        if (sellingPrice == null || sellingPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Invalid selling price.");
         }
-
         if (threshold < 0) {
-            throw new IllegalArgumentException("Low-stock threshold cannot be negative.");
+            throw new IllegalArgumentException("Threshold cannot be negative.");
         }
     }
 }
