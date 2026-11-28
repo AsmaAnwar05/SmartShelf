@@ -3,6 +3,7 @@ package com.smartshelf.service;
 import com.smartshelf.dao.BatchDAO;
 import com.smartshelf.dao.ProductDAO;
 import com.smartshelf.model.Batch;
+
 import java.time.LocalDate;
 import java.util.List;
 
@@ -23,13 +24,12 @@ public class BatchService {
 
     public boolean addBatch(int productId, String batchNumber,
                             int quantity, LocalDate expiryDate) {
-
-        validate(productId, batchNumber, quantity, expiryDate);
-
-        for (Batch batch : batchDAO.findByProduct(productId)) {
-            if (batch.getBatchNumber().equalsIgnoreCase(batchNumber.trim())) {
-                throw new IllegalArgumentException("Batch number already exists for this product.");
-            }
+        if (productDAO.findById(productId) == null) {
+            throw new IllegalArgumentException("Product not found.");
+        }
+        if (batchNumber == null || batchNumber.trim().isEmpty()
+                || quantity < 0 || expiryDate == null) {
+            throw new IllegalArgumentException("Enter valid batch information.");
         }
 
         Batch batch = new Batch();
@@ -37,16 +37,20 @@ public class BatchService {
         batch.setBatchNumber(batchNumber.trim());
         batch.setQuantity(quantity);
         batch.setExpiryDate(expiryDate);
-
         return batchDAO.insert(batch);
     }
 
     public Batch getBatchById(int batchId) {
-        return batchDAO.findById(batchId);
+        Batch batch = batchDAO.findById(batchId);
+        if (batch == null || batch.getExpiryDate().isBefore(LocalDate.now())) {
+            return null;
+        }
+        return batch;
     }
 
+    // Expired batches are not returned to the GUI.
     public List<Batch> getBatchesByProduct(int productId) {
-        return batchDAO.findByProduct(productId);
+        return batchDAO.findAvailableByProduct(productId);
     }
 
     public List<Batch> getAvailableBatches(int productId) {
@@ -54,59 +58,17 @@ public class BatchService {
     }
 
     public boolean updateBatch(Batch batch) {
-        if (batch == null) {
-            throw new IllegalArgumentException("Batch is required.");
+        if (batch == null || batchDAO.findById(batch.getBatchId()) == null) {
+            return false;
         }
-
-        if (batchDAO.findById(batch.getBatchId()) == null) {
-            throw new IllegalArgumentException("Batch not found.");
-        }
-
-        validate(batch.getProductId(), batch.getBatchNumber(),
-                batch.getQuantity(), batch.getExpiryDate());
-
-        for (Batch existing : batchDAO.findByProduct(batch.getProductId())) {
-            if (existing.getBatchId() != batch.getBatchId()
-                    && existing.getBatchNumber().equalsIgnoreCase(
-                    batch.getBatchNumber().trim())) {
-                throw new IllegalArgumentException("Batch number already exists for this product.");
-            }
-        }
-
         return batchDAO.update(batch);
     }
 
     public boolean deleteBatch(int batchId) {
         Batch batch = batchDAO.findById(batchId);
-
-        if (batch == null) {
-            throw new IllegalArgumentException("Batch not found.");
+        if (batch == null || batch.getQuantity() != 0) {
+            return false;
         }
-
-        if (batch.getQuantity() != 0) {
-            throw new IllegalStateException("Batch can be deleted only when quantity is zero.");
-        }
-
         return batchDAO.delete(batchId);
-    }
-
-    private void validate(int productId, String number,
-                          int quantity, LocalDate expiryDate) {
-
-        if (productDAO.findById(productId) == null) {
-            throw new IllegalArgumentException("Select an existing product.");
-        }
-
-        if (number == null || number.trim().isEmpty()) {
-            throw new IllegalArgumentException("Batch number cannot be empty.");
-        }
-
-        if (quantity < 0) {
-            throw new IllegalArgumentException("Quantity cannot be negative.");
-        }
-
-        if (expiryDate == null) {
-            throw new IllegalArgumentException("Expiry date is required.");
-        }
     }
 }
