@@ -1,3 +1,4 @@
+
 package com.smartshelf.service;
 
 import com.smartshelf.dao.BatchDAO;
@@ -26,8 +27,10 @@ public class ProductService {
     }
 
     public boolean addProduct(String name,
-                              BigDecimal purchasePrice, BigDecimal sellingPrice,
+                              BigDecimal purchasePrice,
+                              BigDecimal sellingPrice,
                               int lowStockThreshold) {
+
         validateProduct(name, purchasePrice, sellingPrice, lowStockThreshold);
 
         Product product = new Product();
@@ -56,9 +59,12 @@ public class ProductService {
             throw new IllegalArgumentException("Product is required.");
         }
 
-        validateProduct(product.getProductName(), product.getBrand(),
-                product.getPurchasePrice(), product.getOriginalSellingPrice(),
-                product.getLowStockThreshold());
+        validateProduct(
+                product.getProductName(),
+                product.getPurchasePrice(),
+                product.getOriginalSellingPrice(),
+                product.getLowStockThreshold()
+        );
 
         if (productDAO.findById(product.getProductId()) == null) {
             throw new IllegalArgumentException("Product not found.");
@@ -71,54 +77,70 @@ public class ProductService {
         if (!batchDAO.findByProduct(productId).isEmpty()) {
             throw new IllegalStateException("Delete product batches first.");
         }
+
         return productDAO.delete(productId);
     }
 
     public int getAvailableStock(int productId) {
-        return InventoryUtils.getAvailableStock(batchDAO.findAvailableByProduct(productId));
+        return InventoryUtils.getAvailableStock(
+                batchDAO.findAvailableByProduct(productId)
+        );
     }
 
-    // Product filter: products having at least one batch expiring within 7 days.
+    // Products having at least one batch expiring within 7 days.
     public List<Product> getExpiringSoonProducts() {
         List<Product> result = new ArrayList<>();
 
         for (Product product : productDAO.findAll()) {
-            for (Batch batch : batchDAO.findAvailableByProduct(product.getProductId())) {
+            for (Batch batch : batchDAO.findAvailableByProduct(
+                    product.getProductId())) {
+
                 if (InventoryUtils.isExpiringSoon(batch.getExpiryDate())) {
                     result.add(product);
                     break;
                 }
             }
         }
+
         return result;
     }
 
-    // Product filter: total unexpired stock is at/below the product threshold.
+    // Products whose available stock is at or below the threshold.
     public List<Product> getLowStockProducts() {
         List<Product> result = new ArrayList<>();
 
         for (Product product : productDAO.findAll()) {
             int quantity = InventoryUtils.getAvailableStock(
-                    batchDAO.findAvailableByProduct(product.getProductId()));
+                    batchDAO.findAvailableByProduct(product.getProductId())
+            );
 
             if (quantity <= product.getLowStockThreshold()) {
                 result.add(product);
             }
         }
+
         return result;
     }
 
-    private void validateProduct(String name, BigDecimal purchasePrice,
-                                 BigDecimal sellingPrice, int threshold) {
+    private void validateProduct(String name,
+                                 BigDecimal purchasePrice,
+                                 BigDecimal sellingPrice,
+                                 int threshold) {
+
         if (name == null || name.trim().isEmpty()) {
             throw new IllegalArgumentException("Product name is required.");
         }
-        if (purchasePrice == null || purchasePrice.compareTo(BigDecimal.ZERO) < 0) {
+
+        if (purchasePrice == null ||
+                purchasePrice.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Invalid purchase price.");
         }
-        if (sellingPrice == null || sellingPrice.compareTo(BigDecimal.ZERO) < 0) {
+
+        if (sellingPrice == null ||
+                sellingPrice.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Invalid selling price.");
         }
+
         if (threshold < 0) {
             throw new IllegalArgumentException("Threshold cannot be negative.");
         }

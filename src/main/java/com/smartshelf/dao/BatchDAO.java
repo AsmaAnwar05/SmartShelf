@@ -168,14 +168,14 @@ public class BatchDAO {
             return false;
         }
     }
-
     private Batch mapRow(ResultSet rs) throws SQLException {
         return new Batch(
                 rs.getInt("batch_id"),
                 rs.getInt("product_id"),
-                rs.getString("batch_number"),
                 rs.getInt("quantity"),
+                rs.getString("batch_number"),
                 DaoSupport.parseLocalDate(rs.getString("expiry_date"))
         );
     }
+
 }
