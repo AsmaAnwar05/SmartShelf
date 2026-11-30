@@ -35,7 +35,6 @@ public class ProductDAO {
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
 
             ps.setString(1, product.getProductName());
-            ps.setString(2, product.getBrand());
             ps.setBigDecimal(3, product.getPurchasePrice());
             ps.setBigDecimal(4, product.getOriginalSellingPrice());
             ps.setInt(5, product.getLowStockThreshold());
@@ -129,7 +128,6 @@ public class ProductDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setString(1, product.getProductName());
-            ps.setString(2, product.getBrand());
             ps.setBigDecimal(3, product.getPurchasePrice());
             ps.setBigDecimal(4, product.getOriginalSellingPrice());
             ps.setInt(5, product.getLowStockThreshold());
