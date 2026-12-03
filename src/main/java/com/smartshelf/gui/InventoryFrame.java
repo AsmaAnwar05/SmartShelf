@@ -1,4 +1,3 @@
-
 package com.smartshelf.gui;
 
 import com.smartshelf.model.Batch;
@@ -26,8 +25,7 @@ public class InventoryFrame extends JFrame {
     }
 
     private void buildUI() {
-
-        setTitle("SmartShelf - Inventory Management");
+        setTitle("SmartShelf - Batch Management");
         setSize(950, 600);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
@@ -38,7 +36,7 @@ public class InventoryFrame extends JFrame {
                 BorderFactory.createEmptyBorder(20, 25, 20, 25)
         );
 
-        JLabel title = new JLabel("Inventory Management");
+        JLabel title = new JLabel("Batch Management");
         title.setFont(new Font("Arial", Font.BOLD, 26));
 
         model = new DefaultTableModel(
@@ -49,7 +47,8 @@ public class InventoryFrame extends JFrame {
                         "Batch Number",
                         "Quantity",
                         "Expiry Date"
-                }, 0
+                },
+                0
         ) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -63,51 +62,43 @@ public class InventoryFrame extends JFrame {
                 ListSelectionModel.SINGLE_SELECTION
         );
 
-        JScrollPane scroll = new JScrollPane(table);
-
         JButton addButton = new JButton("Add Batch");
-        JButton updateButton = new JButton("Update Batch");
-        JButton quantityButton = new JButton("Update Quantity");
+        JButton editButton = new JButton("Edit Batch");
         JButton deleteButton = new JButton("Delete Batch");
         JButton refreshButton = new JButton("Refresh");
 
         JPanel buttons = new JPanel(new FlowLayout());
         buttons.setOpaque(false);
-
         buttons.add(addButton);
-        buttons.add(updateButton);
-        buttons.add(quantityButton);
+        buttons.add(editButton);
         buttons.add(deleteButton);
         buttons.add(refreshButton);
 
         main.add(title, BorderLayout.NORTH);
-        main.add(scroll, BorderLayout.CENTER);
+        main.add(new JScrollPane(table), BorderLayout.CENTER);
         main.add(buttons, BorderLayout.SOUTH);
 
-        add(main);
+        setContentPane(main);
 
         addButton.addActionListener(e -> addBatch());
-        updateButton.addActionListener(e -> updateBatch());
-        quantityButton.addActionListener(e -> updateQuantity());
+        editButton.addActionListener(e -> editBatch());
         deleteButton.addActionListener(e -> deleteBatch());
         refreshButton.addActionListener(e -> loadInventory());
     }
 
+    // BatchService returns only batches whose expiry date is today or later.
     private void loadInventory() {
-
         model.setRowCount(0);
 
         List<Product> products = productService.getAllProducts();
 
         for (Product product : products) {
-
             List<Batch> batches =
                     batchService.getBatchesByProduct(
                             product.getProductId()
                     );
 
             for (Batch batch : batches) {
-
                 model.addRow(new Object[]{
                         batch.getBatchId(),
                         batch.getProductId(),
@@ -121,17 +112,13 @@ public class InventoryFrame extends JFrame {
     }
 
     private JComboBox<Product> createProductCombo() {
-
         JComboBox<Product> combo = new JComboBox<>();
 
-        List<Product> products = productService.getAllProducts();
-
-        for (Product product : products) {
+        for (Product product : productService.getAllProducts()) {
             combo.addItem(product);
         }
 
         combo.setRenderer(new DefaultListCellRenderer() {
-
             @Override
             public Component getListCellRendererComponent(
                     JList<?> list,
@@ -140,16 +127,16 @@ public class InventoryFrame extends JFrame {
                     boolean selected,
                     boolean focus
             ) {
-
                 super.getListCellRendererComponent(
                         list, value, index, selected, focus
                 );
 
                 if (value instanceof Product) {
-                    Product p = (Product) value;
-
+                    Product product = (Product) value;
                     setText(
-                            p.getProductId() + " - " + p.getProductName()
+                            product.getProductId()
+                                    + " - "
+                                    + product.getProductName()
                     );
                 }
 
@@ -161,153 +148,107 @@ public class InventoryFrame extends JFrame {
     }
 
     private void addBatch() {
-
         JComboBox<Product> productCombo = createProductCombo();
+
+        if (productCombo.getItemCount() == 0) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Please add a product first."
+            );
+            return;
+        }
 
         JTextField batchNumber = new JTextField();
         JTextField quantity = new JTextField();
         JTextField expiryDate = new JTextField();
 
-        JPanel panel = new JPanel(new GridLayout(0, 1, 5, 5));
-
-        panel.add(new JLabel("Select Product"));
-        panel.add(productCombo);
-
-        panel.add(new JLabel("Batch Number"));
-        panel.add(batchNumber);
-
-        panel.add(new JLabel("Quantity"));
-        panel.add(quantity);
-
-        panel.add(new JLabel("Expiry Date (YYYY-MM-DD)"));
-        panel.add(expiryDate);
-
-        if (productCombo.getItemCount() == 0) {
-            JOptionPane.showMessageDialog(this,
-                    "Please add a product first.");
-            return;
-        }
+        Object[] fields = {
+                "Select Product:", productCombo,
+                "Batch Number:", batchNumber,
+                "Initial Quantity:", quantity,
+                "Expiry Date (YYYY-MM-DD):", expiryDate
+        };
 
         int result = JOptionPane.showConfirmDialog(
                 this,
-                panel,
-                "Add New Batch",
+                fields,
+                "Add Batch",
                 JOptionPane.OK_CANCEL_OPTION
         );
 
-        if (result != JOptionPane.OK_OPTION) return;
+        if (result != JOptionPane.OK_OPTION) {
+            return;
+        }
 
         try {
-
             Product product =
                     (Product) productCombo.getSelectedItem();
 
-            if (product == null) return;
-
-            String number = batchNumber.getText().trim();
-
-            if (number.isEmpty()) {
-                throw new IllegalArgumentException(
-                        "Batch number is required."
-                );
+            if (product == null) {
+                return;
             }
 
-            int qty = Integer.parseInt(
-                    quantity.getText().trim()
-            );
-
+            String number = batchNumber.getText().trim();
+            int qty = Integer.parseInt(quantity.getText().trim());
             LocalDate expiry = LocalDate.parse(
                     expiryDate.getText().trim()
             );
 
-            if (qty < 0) {
+            if (number.isEmpty() || qty < 0) {
                 throw new IllegalArgumentException(
-                        "Quantity cannot be negative."
+                        "Enter valid batch information."
                 );
             }
 
-            boolean success = batchService.addBatch(
+            if (batchService.addBatch(
                     product.getProductId(),
                     number,
                     qty,
                     expiry
-            );
-
-            if (success) {
-
-                JOptionPane.showMessageDialog(this,
-                        "Batch added successfully!");
-
+            )) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        "Batch added successfully."
+                );
                 loadInventory();
-
             } else {
-                JOptionPane.showMessageDialog(this,
-                        "Failed to add batch.");
+                showError("Could not add batch.");
             }
 
         } catch (NumberFormatException ex) {
-
-            JOptionPane.showMessageDialog(this,
-                    "Enter a valid quantity.");
-
+            showError("Enter a valid quantity.");
         } catch (Exception ex) {
-
-            JOptionPane.showMessageDialog(this,
-                    "Error: " + ex.getMessage());
+            showError("Error: " + ex.getMessage());
         }
     }
 
     private Batch getSelectedBatch() {
-
         int row = table.getSelectedRow();
 
-        if (row == -1) {
-            JOptionPane.showMessageDialog(this,
-                    "Please select a batch first.");
+        if (row < 0) {
+            showError("Please select a batch first.");
             return null;
         }
 
-        try {
-
-            int batchId = (int) model.getValueAt(row, 0);
-            int productId = (int) model.getValueAt(row, 1);
-            String batchNumber = (String) model.getValueAt(row, 3);
-            int quantity = (int) model.getValueAt(row, 4);
-
-            LocalDate expiryDate = LocalDate.parse(
-                    model.getValueAt(row, 5).toString()
-            );
-
-            return new Batch(
-                    batchId,
-                    productId,
-                    quantity,
-                    batchNumber,
-                    expiryDate
-            );
-
-        } catch (Exception ex) {
-
-            JOptionPane.showMessageDialog(this,
-                    "Could not read selected batch.");
-
-            return null;
-        }
+        int batchId = (int) model.getValueAt(row, 0);
+        return batchService.getBatchById(batchId);
     }
 
-    private void updateBatch() {
-
+    // Batch editing does not change quantity.
+    // Quantity is changed only through Stock In / Stock Out.
+    private void editBatch() {
         Batch old = getSelectedBatch();
 
-        if (old == null) return;
+        if (old == null) {
+            showError("Selected batch is not available.");
+            return;
+        }
 
         JComboBox<Product> productCombo = createProductCombo();
 
         for (int i = 0; i < productCombo.getItemCount(); i++) {
-
             if (productCombo.getItemAt(i).getProductId()
                     == old.getProductId()) {
-
                 productCombo.setSelectedIndex(i);
                 break;
             }
@@ -316,41 +257,33 @@ public class InventoryFrame extends JFrame {
         JTextField batchNumber =
                 new JTextField(old.getBatchNumber());
 
-        JTextField quantity =
-                new JTextField(String.valueOf(old.getQuantity()));
-
         JTextField expiryDate =
                 new JTextField(old.getExpiryDate().toString());
 
-        JPanel panel = new JPanel(new GridLayout(0, 1, 5, 5));
-
-        panel.add(new JLabel("Select Product"));
-        panel.add(productCombo);
-
-        panel.add(new JLabel("Batch Number"));
-        panel.add(batchNumber);
-
-        panel.add(new JLabel("Quantity"));
-        panel.add(quantity);
-
-        panel.add(new JLabel("Expiry Date (YYYY-MM-DD)"));
-        panel.add(expiryDate);
+        Object[] fields = {
+                "Select Product:", productCombo,
+                "Batch Number:", batchNumber,
+                "Expiry Date (YYYY-MM-DD):", expiryDate
+        };
 
         int result = JOptionPane.showConfirmDialog(
                 this,
-                panel,
-                "Update Batch",
+                fields,
+                "Edit Batch",
                 JOptionPane.OK_CANCEL_OPTION
         );
 
-        if (result != JOptionPane.OK_OPTION) return;
+        if (result != JOptionPane.OK_OPTION) {
+            return;
+        }
 
         try {
-
             Product product =
                     (Product) productCombo.getSelectedItem();
 
-            if (product == null) return;
+            if (product == null) {
+                return;
+            }
 
             String number = batchNumber.getText().trim();
 
@@ -360,104 +293,36 @@ public class InventoryFrame extends JFrame {
                 );
             }
 
-            int qty = Integer.parseInt(
-                    quantity.getText().trim()
-            );
-
-            if (qty < 0) {
-                throw new IllegalArgumentException(
-                        "Quantity cannot be negative."
-                );
-            }
-
             Batch updated = new Batch(
                     old.getBatchId(),
                     product.getProductId(),
-                    qty,
+                    old.getQuantity(),
                     number,
                     LocalDate.parse(expiryDate.getText().trim())
             );
 
             if (batchService.updateBatch(updated)) {
-
-                JOptionPane.showMessageDialog(this,
-                        "Batch updated successfully!");
-
+                JOptionPane.showMessageDialog(
+                        this,
+                        "Batch updated successfully."
+                );
                 loadInventory();
-
             } else {
-                JOptionPane.showMessageDialog(this,
-                        "Update failed.");
+                showError("Batch update failed.");
             }
 
         } catch (Exception ex) {
-
-            JOptionPane.showMessageDialog(this,
-                    "Error: " + ex.getMessage());
-        }
-    }
-
-    private void updateQuantity() {
-
-        Batch batch = getSelectedBatch();
-
-        if (batch == null) return;
-
-        String input = JOptionPane.showInputDialog(
-                this,
-                "Enter new quantity:",
-                batch.getQuantity()
-        );
-
-        if (input == null) return;
-
-        try {
-
-            int quantity = Integer.parseInt(input.trim());
-
-            if (quantity < 0) {
-                JOptionPane.showMessageDialog(this,
-                        "Quantity cannot be negative.");
-                return;
-            }
-
-            Batch updated = new Batch(
-                    batch.getBatchId(),
-                    batch.getProductId(),
-                    quantity,
-                    batch.getBatchNumber(),
-                    batch.getExpiryDate()
-            );
-
-            if (batchService.updateBatch(updated)) {
-
-                JOptionPane.showMessageDialog(this,
-                        "Quantity updated successfully!");
-
-                loadInventory();
-
-            } else {
-                JOptionPane.showMessageDialog(this,
-                        "Quantity update failed.");
-            }
-
-        } catch (NumberFormatException ex) {
-
-            JOptionPane.showMessageDialog(this,
-                    "Enter a valid quantity.");
-
-        } catch (Exception ex) {
-
-            JOptionPane.showMessageDialog(this,
-                    "Error: " + ex.getMessage());
+            showError("Error: " + ex.getMessage());
         }
     }
 
     private void deleteBatch() {
-
         Batch batch = getSelectedBatch();
 
-        if (batch == null) return;
+        if (batch == null) {
+            showError("Selected batch is not available.");
+            return;
+        }
 
         int confirm = JOptionPane.showConfirmDialog(
                 this,
@@ -466,32 +331,35 @@ public class InventoryFrame extends JFrame {
                 JOptionPane.YES_NO_OPTION
         );
 
-        if (confirm == JOptionPane.YES_OPTION) {
-
-            try {
-
-                if (batchService.deleteBatch(batch.getBatchId())) {
-
-                    JOptionPane.showMessageDialog(this,
-                            "Batch deleted successfully!");
-
-                    loadInventory();
-
-                } else {
-                    JOptionPane.showMessageDialog(this,
-                            "Batch deletion failed.");
-                }
-
-            } catch (IllegalStateException ex) {
-
-                JOptionPane.showMessageDialog(this,
-                        ex.getMessage());
-
-            } catch (Exception ex) {
-
-                JOptionPane.showMessageDialog(this,
-                        "Error: " + ex.getMessage());
-            }
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
         }
+
+        try {
+            if (batchService.deleteBatch(batch.getBatchId())) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        "Batch deleted successfully."
+                );
+                loadInventory();
+            } else {
+                showError(
+                        "Batch could not be deleted. "
+                                + "Only zero-quantity batches can be deleted."
+                );
+            }
+
+        } catch (RuntimeException ex) {
+            showError(ex.getMessage());
+        }
+    }
+
+    private void showError(String message) {
+        JOptionPane.showMessageDialog(
+                this,
+                message,
+                "SmartShelf",
+                JOptionPane.ERROR_MESSAGE
+        );
     }
 }

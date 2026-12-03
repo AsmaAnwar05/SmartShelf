@@ -1,150 +1,179 @@
 package com.smartshelf.gui;
 
 import com.smartshelf.model.User;
+import com.smartshelf.service.DashboardService;
 
 import javax.swing.*;
 import java.awt.*;
-import java.time.format.DateTimeFormatter;
 
 public class DashboardFrame extends JFrame {
 
     private final User user;
     private final Runnable onLogout;
+    private final DashboardService dashboardService =
+            new DashboardService();
+
+    private JLabel totalProductsValue;
+    private JLabel totalStockValue;
+    private JLabel lowStockValue;
+    private JLabel expiringSoonValue;
 
     public DashboardFrame(User user, Runnable onLogout) {
         this.user = user;
         this.onLogout = onLogout;
+
         buildDashboard();
+        refreshSummary();
     }
 
     private void buildDashboard() {
-
         setTitle("SmartShelf - Dashboard");
         setSize(900, 650);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
 
-        JPanel mainPanel = new JPanel(new BorderLayout(15, 15));
-        mainPanel.setBackground(new Color(240, 245, 250));
-        mainPanel.setBorder(
-                BorderFactory.createEmptyBorder(25, 30, 25, 30)
+        JPanel main = new JPanel(new BorderLayout(18, 18));
+        main.setBackground(new Color(240, 245, 250));
+        main.setBorder(
+                BorderFactory.createEmptyBorder(24, 30, 24, 30)
         );
 
-        // Heading
+        String fullName = user == null || user.getFullName() == null
+                ? "User" : user.getFullName();
+
         JLabel heading = new JLabel(
-                "Welcome, " + user.getFullName(),
+                "Welcome, " + fullName,
                 SwingConstants.CENTER
         );
-
-        heading.setFont(new Font("Arial", Font.BOLD, 28));
+        heading.setFont(new Font("Arial", Font.BOLD, 27));
         heading.setForeground(new Color(35, 75, 120));
 
         JLabel subtitle = new JLabel(
-                "SmartShelf Inventory Management System",
+                "SmartShelf Inventory & Expiry Management",
                 SwingConstants.CENTER
         );
 
-        subtitle.setFont(new Font("Arial", Font.PLAIN, 16));
+        JPanel header = new JPanel(new GridLayout(2, 1, 5, 5));
+        header.setOpaque(false);
+        header.add(heading);
+        header.add(subtitle);
+        main.add(header, BorderLayout.NORTH);
 
-        JPanel topPanel = new JPanel(new GridLayout(2, 1, 5, 5));
-        topPanel.setOpaque(false);
-        topPanel.add(heading);
-        topPanel.add(subtitle);
+        JPanel summary = new JPanel(new GridLayout(2, 2, 16, 16));
+        summary.setOpaque(false);
 
-        // Menu Buttons
-        JPanel menuPanel = new JPanel(new GridLayout(0, 2, 25, 25));
-        menuPanel.setOpaque(false);
-        menuPanel.setBorder(
-                BorderFactory.createEmptyBorder(35, 80, 35, 80)
+        totalProductsValue =
+                addSummaryCard(summary, "Total Products");
+        totalStockValue =
+                addSummaryCard(summary, "Total Available Stock");
+        lowStockValue =
+                addSummaryCard(summary, "Low Stock Products");
+        expiringSoonValue =
+                addSummaryCard(summary, "Expiring Soon Batches");
+
+        JPanel center = new JPanel(new BorderLayout(15, 15));
+        center.setOpaque(false);
+        center.add(summary, BorderLayout.CENTER);
+
+        JPanel menu = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 8));
+        menu.setOpaque(false);
+
+        JButton productsButton = new JButton("Products");
+        JButton batchesButton = new JButton("Batch Management");
+        JButton stockButton = new JButton("Stock In / Stock Out");
+        JButton refreshButton = new JButton("Refresh");
+
+        menu.add(productsButton);
+        menu.add(batchesButton);
+        menu.add(stockButton);
+        menu.add(refreshButton);
+
+        productsButton.addActionListener(
+                e -> new ProductsFrame().setVisible(true)
         );
 
-        JButton inventoryButton = createButton("Inventory");
-        JButton productsButton = createButton("Products");
-        JButton stockButton = createButton("Stock Management");
-        JButton reportsButton = createButton("Reports");
-        JButton profileButton = createButton("My Profile");
-
-        menuPanel.add(inventoryButton);
-        menuPanel.add(productsButton);
-        menuPanel.add(stockButton);
-        menuPanel.add(reportsButton);
-        menuPanel.add(profileButton);
-
-        // Button Actions
-
-        inventoryButton.addActionListener(e ->
-                new InventoryFrame().setVisible(true)
+        batchesButton.addActionListener(
+                e -> new InventoryFrame().setVisible(true)
         );
 
-        productsButton.addActionListener(e ->
-                new ProductsFrame().setVisible(true)
+        stockButton.addActionListener(
+                e -> new StockPanel().setVisible(true)
         );
 
-        stockButton.addActionListener(e ->
-                new StockPanel().setVisible(true)
-        );
+        refreshButton.addActionListener(e -> refreshSummary());
 
-        reportsButton.addActionListener(e ->
-                new ReportsFrame().setVisible(true)
-        );
+        center.add(menu, BorderLayout.SOUTH);
+        main.add(center, BorderLayout.CENTER);
 
-        profileButton.addActionListener(e ->
-                showProfileDialog()
-        );
-
-        // Logout Button
         JButton logoutButton = new JButton("Logout");
-
-        logoutButton.setFont(new Font("Arial", Font.BOLD, 15));
-        logoutButton.setBackground(new Color(190, 45, 45));
-        logoutButton.setForeground(Color.WHITE);
-        logoutButton.setFocusPainted(false);
-
         logoutButton.addActionListener(e -> {
             dispose();
-            onLogout.run();
+
+            if (onLogout != null) {
+                onLogout.run();
+            }
         });
 
-        mainPanel.add(topPanel, BorderLayout.NORTH);
-        mainPanel.add(menuPanel, BorderLayout.CENTER);
-        mainPanel.add(logoutButton, BorderLayout.SOUTH);
+        JPanel bottom = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        bottom.setOpaque(false);
+        bottom.add(logoutButton);
+        main.add(bottom, BorderLayout.SOUTH);
 
-        add(mainPanel);
+        setContentPane(main);
     }
 
-    // Button Design
-    private JButton createButton(String text) {
+    private JLabel addSummaryCard(JPanel parent, String title) {
+        JPanel card = new JPanel(new GridLayout(2, 1, 5, 5));
+        card.setBackground(Color.WHITE);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(
+                        new Color(210, 220, 230)
+                ),
+                BorderFactory.createEmptyBorder(18, 18, 18, 18)
+        ));
 
-        JButton button = new JButton(text);
+        JLabel titleLabel = new JLabel(
+                title,
+                SwingConstants.CENTER
+        );
+        titleLabel.setFont(new Font("Arial", Font.BOLD, 16));
 
-        button.setFont(new Font("Arial", Font.BOLD, 20));
-        button.setBackground(new Color(35, 100, 160));
-        button.setForeground(Color.WHITE);
-        button.setFocusPainted(false);
+        JLabel valueLabel = new JLabel("0", SwingConstants.CENTER);
+        valueLabel.setFont(new Font("Arial", Font.BOLD, 28));
+        valueLabel.setForeground(new Color(35, 100, 160));
 
-        return button;
+        card.add(titleLabel);
+        card.add(valueLabel);
+        parent.add(card);
+
+        return valueLabel;
     }
 
-    // My Profile
-    private void showProfileDialog() {
+    private void refreshSummary() {
+        try {
+            totalProductsValue.setText(
+                    String.valueOf(dashboardService.getTotalProducts())
+            );
 
-        String createdAt = user.getCreatedAt() == null
-                ? "Not available"
-                : user.getCreatedAt().format(
-                DateTimeFormatter.ofPattern("yyyy-MM-dd hh:mm a")
-        );
+            totalStockValue.setText(
+                    String.valueOf(dashboardService.getTotalStock())
+            );
 
-        String profileInfo =
-                "User ID: " + user.getUserId() + "\n\n" +
-                        "Full Name: " + user.getFullName() + "\n\n" +
-                        "Username: " + user.getUsername() + "\n\n" +
-                        "Created At: " + createdAt;
+            lowStockValue.setText(
+                    String.valueOf(dashboardService.getLowStockCount())
+            );
 
-        JOptionPane.showMessageDialog(
-                this,
-                profileInfo,
-                "My Profile",
-                JOptionPane.INFORMATION_MESSAGE
-        );
+            expiringSoonValue.setText(
+                    String.valueOf(dashboardService.getExpiringSoonCount())
+            );
+
+        } catch (RuntimeException ex) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Could not load dashboard data: " + ex.getMessage(),
+                    "Database Error",
+                    JOptionPane.ERROR_MESSAGE
+            );
+        }
     }
 }
