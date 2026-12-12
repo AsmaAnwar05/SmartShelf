@@ -1,7 +1,9 @@
+
 package com.smartshelf.gui;
 
 import com.smartshelf.model.Product;
 import com.smartshelf.service.ProductService;
+import com.smartshelf.service.InventoryPrintService;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -12,13 +14,25 @@ import java.util.List;
 public class ProductsFrame extends JFrame {
 
     private final ProductService productService = new ProductService();
+    private final InventoryPrintService printService =
+            new InventoryPrintService();
 
     private JTable table;
     private DefaultTableModel model;
     private JTextField searchField;
     private JComboBox<String> filterCombo;
 
+    private String loggedInUserName = "Unknown User";
+
     public ProductsFrame() {
+        this("Unknown User");
+    }
+
+    public ProductsFrame(String userName) {
+        this.loggedInUserName =
+                (userName == null || userName.isBlank())
+                        ? "Unknown User" : userName;
+
         buildUI();
         loadProducts();
     }
@@ -83,12 +97,14 @@ public class ProductsFrame extends JFrame {
         JButton addButton = new JButton("Add Product");
         JButton editButton = new JButton("Edit Product");
         JButton deleteButton = new JButton("Delete Product");
+        JButton printButton = new JButton("Print Inventory");
 
         JPanel actions = new JPanel(new FlowLayout());
         actions.setOpaque(false);
         actions.add(addButton);
         actions.add(editButton);
         actions.add(deleteButton);
+        actions.add(printButton);
 
         main.add(top, BorderLayout.NORTH);
         main.add(new JScrollPane(table), BorderLayout.CENTER);
@@ -109,6 +125,10 @@ public class ProductsFrame extends JFrame {
         addButton.addActionListener(e -> addProduct());
         editButton.addActionListener(e -> editProduct());
         deleteButton.addActionListener(e -> deleteProduct());
+
+        printButton.addActionListener(
+                e -> printService.printInventory(loggedInUserName)
+        );
     }
 
     private void loadProducts() {

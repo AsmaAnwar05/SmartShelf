@@ -1,5 +1,7 @@
+
 package com.smartshelf.service;
 
+import com.smartshelf.config.UserSession;
 import com.smartshelf.dao.BatchDAO;
 import com.smartshelf.dao.ProductDAO;
 import com.smartshelf.model.Batch;
@@ -9,27 +11,22 @@ import java.util.List;
 
 public class BatchService {
 
-    private final BatchDAO batchDAO;
-    private final ProductDAO productDAO;
-
-    public BatchService() {
-        batchDAO = new BatchDAO();
-        productDAO = new ProductDAO();
-    }
-
-    public BatchService(BatchDAO batchDAO, ProductDAO productDAO) {
-        this.batchDAO = batchDAO;
-        this.productDAO = productDAO;
-    }
+    private final BatchDAO batchDAO = new BatchDAO();
+    private final ProductDAO productDAO = new ProductDAO();
 
     public boolean addBatch(int productId, String batchNumber,
                             int quantity, LocalDate expiryDate) {
-        if (productDAO.findById(productId) == null) {
+
+        int userId = UserSession.getUserId();
+
+        if (productDAO.findById(productId, userId) == null) {
             throw new IllegalArgumentException("Product not found.");
         }
-        if (batchNumber == null || batchNumber.trim().isEmpty()
+
+        if (batchNumber == null || batchNumber.isBlank()
                 || quantity < 0 || expiryDate == null) {
-            throw new IllegalArgumentException("Enter valid batch information.");
+            throw new IllegalArgumentException(
+                    "Enter valid batch information.");
         }
 
         Batch batch = new Batch();
@@ -37,38 +34,64 @@ public class BatchService {
         batch.setBatchNumber(batchNumber.trim());
         batch.setQuantity(quantity);
         batch.setExpiryDate(expiryDate);
-        return batchDAO.insert(batch);
+
+        return batchDAO.insert(batch, userId);
     }
 
     public Batch getBatchById(int batchId) {
-        Batch batch = batchDAO.findById(batchId);
-        if (batch == null || batch.getExpiryDate().isBefore(LocalDate.now())) {
-            return null;
-        }
-        return batch;
+        return batchDAO.findById(batchId, UserSession.getUserId());
     }
 
-    // Expired batches are not returned to the GUI.
     public List<Batch> getBatchesByProduct(int productId) {
-        return batchDAO.findAvailableByProduct(productId);
+        return batchDAO.findByProduct(
+                productId, UserSession.getUserId());
     }
 
     public List<Batch> getAvailableBatches(int productId) {
-        return batchDAO.findAvailableByProduct(productId);
+        return batchDAO.findAvailableByProduct(
+                productId, UserSession.getUserId());
     }
 
     public boolean updateBatch(Batch batch) {
-        if (batch == null || batchDAO.findById(batch.getBatchId()) == null) {
+
+        int userId = UserSession.getUserId();
+
+        if (batch == null || batch.getBatchNumber() == null
+                || batch.getBatchNumber().isBlank()
+                || batch.getExpiryDate() == null) {
+            throw new IllegalArgumentException("Invalid batch information.");
+        }
+
+        Batch existing = batchDAO.findById(batch.getBatchId(), userId);
+
+        if (existing == null) {
             return false;
         }
-        return batchDAO.update(batch);
+
+        if (productDAO.findById(batch.getProductId(), userId) == null) {
+            throw new IllegalArgumentException("Product not found.");
+        }
+
+        // Stock quantity is managed only by StockService.
+        batch.setQuantity(existing.getQuantity());
+
+        return batchDAO.update(batch, userId);
     }
 
     public boolean deleteBatch(int batchId) {
-        Batch batch = batchDAO.findById(batchId);
-        if (batch == null || batch.getQuantity() != 0) {
+
+        int userId = UserSession.getUserId();
+        Batch batch = batchDAO.findById(batchId, userId);
+
+        if (batch == null) {
             return false;
         }
-        return batchDAO.delete(batchId);
+
+        if (batch.getQuantity() != 0) {
+            throw new IllegalStateException(
+                    "Only zero-quantity batches can be deleted.");
+        }
+
+        return batchDAO.delete(batchId, userId);
     }
 }
