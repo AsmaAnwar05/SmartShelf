@@ -57,9 +57,4 @@ public class DashboardService {
         }
         return count;
     }
-
-    public int getExpiredBatchCount() {
-        // Expired batches are intentionally not displayed in this project.
-        return 0;
-    }
 }

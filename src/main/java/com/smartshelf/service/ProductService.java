@@ -50,10 +50,6 @@ public class ProductService {
         return productDAO.findById(productId);
     }
 
-    public List<Product> searchProducts(String keyword) {
-        return productDAO.search(keyword == null ? "" : keyword.trim());
-    }
-
     public boolean updateProduct(Product product) {
         if (product == null) {
             throw new IllegalArgumentException("Product is required.");

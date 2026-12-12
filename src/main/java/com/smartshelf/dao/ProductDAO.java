@@ -100,37 +100,6 @@ public class ProductDAO {
         return null;
     }
 
-    public List<Product> search(String keyword) {
-        if (keyword == null || keyword.isBlank()) {
-            return findAll();
-        }
-
-        String sql = SELECT_COLUMNS + """
-                WHERE LOWER(product_name) LIKE ?
-                ORDER BY product_name ASC, product_id ASC
-                """;
-
-        String pattern = "%" + keyword.trim().toLowerCase() + "%";
-        List<Product> products = new ArrayList<>();
-
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-
-            ps.setString(1, pattern);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    products.add(mapRow(rs));
-                }
-            }
-
-        } catch (SQLException e) {
-            DaoSupport.logSqlError("ProductDAO.search", e);
-        }
-
-        return products;
-    }
-
     public boolean update(Product product) {
         if (product == null) {
             return false;
