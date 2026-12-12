@@ -1,9 +1,10 @@
+
 package com.smartshelf.gui;
 
-import com.smartshelf.dao.ProductDAO;
-import com.smartshelf.dao.BatchDAO;
 import com.smartshelf.model.Product;
 import com.smartshelf.model.Batch;
+import com.smartshelf.service.ProductService;
+import com.smartshelf.service.BatchService;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -13,12 +14,8 @@ import java.util.List;
 
 public class ReportsFrame extends JFrame {
 
-    private final ProductDAO productDAO = new ProductDAO();
-    private final BatchDAO batchDAO = new BatchDAO();
-
-    private JTable stockTable;
-    private JTable lowStockTable;
-    private JTable expiryTable;
+    private final ProductService productService = new ProductService();
+    private final BatchService batchService = new BatchService();
 
     private DefaultTableModel stockModel;
     private DefaultTableModel lowStockModel;
@@ -35,48 +32,39 @@ public class ReportsFrame extends JFrame {
 
         stockModel = createModel(
                 "Product ID", "Product Name",
-                "Current Stock", "Low Stock Threshold", "Status"
-        );
+                "Current Stock", "Low Stock Threshold", "Status");
 
         lowStockModel = createModel(
                 "Product ID", "Product Name",
-                "Current Stock", "Threshold"
-        );
+                "Current Stock", "Threshold");
 
         expiryModel = createModel(
-                "Batch ID", "Product Name",
-                "Batch Number", "Quantity",
-                "Expiry Date", "Status"
-        );
+                "Batch ID", "Product Name", "Batch Number",
+                "Quantity", "Expiry Date", "Status");
 
-        stockTable = new JTable(stockModel);
-        lowStockTable = new JTable(lowStockModel);
-        expiryTable = new JTable(expiryModel);
+        tabs.addTab("Stock Report",
+                createPanel(new JTable(stockModel)));
 
-        tabs.addTab("Stock Report", createPanel(stockTable));
-        tabs.addTab("Low Stock Report", createPanel(lowStockTable));
-        tabs.addTab("Expiry Report", createPanel(expiryTable));
+        tabs.addTab("Low Stock Report",
+                createPanel(new JTable(lowStockModel)));
+
+        tabs.addTab("Expiry Report",
+                createPanel(new JTable(expiryModel)));
 
         JButton refreshButton = new JButton("Refresh Reports");
-
         refreshButton.addActionListener(e -> loadReports());
-
-        JPanel bottom = new JPanel();
-        bottom.add(refreshButton);
 
         add(new JLabel("Reports Management",
                 SwingConstants.CENTER), BorderLayout.NORTH);
 
         add(tabs, BorderLayout.CENTER);
-        add(bottom, BorderLayout.SOUTH);
+        add(refreshButton, BorderLayout.SOUTH);
 
         loadReports();
     }
 
     private DefaultTableModel createModel(String... columns) {
-
         return new DefaultTableModel(columns, 0) {
-
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -85,11 +73,8 @@ public class ReportsFrame extends JFrame {
     }
 
     private JPanel createPanel(JTable table) {
-
         JPanel panel = new JPanel(new BorderLayout());
-
         panel.add(new JScrollPane(table), BorderLayout.CENTER);
-
         return panel;
     }
 
@@ -99,37 +84,27 @@ public class ReportsFrame extends JFrame {
         lowStockModel.setRowCount(0);
         expiryModel.setRowCount(0);
 
-        List<Product> products = productDAO.findAll();
-
         LocalDate today = LocalDate.now();
         LocalDate expiryLimit = today.plusDays(30);
 
+        List<Product> products = productService.getAllProducts();
+
         for (Product product : products) {
 
-            List<Batch> batches =
-                    batchDAO.findAvailableByProduct(product.getProductId());
-
-            int totalStock = 0;
-
-            for (Batch batch : batches) {
-                totalStock += batch.getQuantity();
-            }
+            int totalStock =
+                    productService.getAvailableStock(product.getProductId());
 
             int threshold = product.getLowStockThreshold();
-
-            String status = totalStock <= threshold
-                    ? "Low Stock" : "Available";
 
             stockModel.addRow(new Object[]{
                     product.getProductId(),
                     product.getProductName(),
                     totalStock,
                     threshold,
-                    status
+                    totalStock <= threshold ? "Low Stock" : "Available"
             });
 
             if (totalStock <= threshold) {
-
                 lowStockModel.addRow(new Object[]{
                         product.getProductId(),
                         product.getProductName(),
@@ -138,26 +113,25 @@ public class ReportsFrame extends JFrame {
                 });
             }
 
-            List<Batch> allBatches =
-                    batchDAO.findByProduct(product.getProductId());
+            List<Batch> batches =
+                    batchService.getBatchesByProduct(product.getProductId());
 
-            for (Batch batch : allBatches) {
+            for (Batch batch : batches) {
 
                 LocalDate expiry = batch.getExpiryDate();
 
-                if (expiry == null ||
-                        expiry.isAfter(expiryLimit)) {
+                if (expiry == null || expiry.isAfter(expiryLimit)) {
                     continue;
                 }
 
-                String expiryStatus;
+                String status;
 
                 if (expiry.isBefore(today)) {
-                    expiryStatus = "Expired";
+                    status = "Expired";
                 } else if (!expiry.isAfter(today.plusDays(7))) {
-                    expiryStatus = "Expiring Soon";
+                    status = "Expiring Soon";
                 } else {
-                    expiryStatus = "Upcoming";
+                    status = "Upcoming";
                 }
 
                 expiryModel.addRow(new Object[]{
@@ -166,7 +140,7 @@ public class ReportsFrame extends JFrame {
                         batch.getBatchNumber(),
                         batch.getQuantity(),
                         expiry,
-                        expiryStatus
+                        status
                 });
             }
         }

@@ -1,3 +1,4 @@
+
 package com.smartshelf.config;
 
 import java.io.IOException;
@@ -7,29 +8,31 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
 /**
- * Creates SQLite connections and initializes the SmartShelf database.
+ * Handles SQLite database connection and fresh database initialization.
  */
-public class DatabaseConnection {
+public final class DatabaseConnection {
 
     private static final String DEFAULT_URL =
             "jdbc:sqlite:database/smartshelf.db";
 
-    private static final Path DEFAULT_SCHEMA_PATH =
+    private static final Path SCHEMA_PATH =
             Paths.get("database", "schema.sql");
 
-    private static final Path DEFAULT_SAMPLE_DATA_PATH =
+    private static final Path SAMPLE_DATA_PATH =
             Paths.get("database", "sample_data.sql");
 
-    private static String url = DEFAULT_URL;
-    private static volatile boolean initialized = false;
+    private static String databaseUrl = DEFAULT_URL;
+    private static boolean initialized = false;
 
-    // Fallback schema is used if database/schema.sql cannot be found.
-    private static final String FALLBACK_SCHEMA_SQL = """
+    /*
+     * This schema is used only if database/schema.sql is not found.
+     * It matches the current SmartShelf project tables.
+     */
+    private static final String FRESH_SCHEMA = """
             PRAGMA foreign_keys = ON;
 
             CREATE TABLE IF NOT EXISTS users (
@@ -44,10 +47,22 @@ public class DatabaseConnection {
 
             CREATE TABLE IF NOT EXISTS products (
                 product_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
                 product_name TEXT NOT NULL,
-                purchase_price REAL CHECK (purchase_price IS NULL OR purchase_price >= 0),
-                original_selling_price REAL CHECK (original_selling_price IS NULL OR original_selling_price >= 0),
-                low_stock_threshold INTEGER CHECK (low_stock_threshold IS NULL OR low_stock_threshold >= 0)
+                purchase_price REAL CHECK (
+                    purchase_price IS NULL OR purchase_price >= 0
+                ),
+                original_selling_price REAL CHECK (
+                    original_selling_price IS NULL
+                    OR original_selling_price >= 0
+                ),
+                low_stock_threshold INTEGER CHECK (
+                    low_stock_threshold IS NULL
+                    OR low_stock_threshold >= 0
+                ),
+                FOREIGN KEY (user_id)
+                    REFERENCES users(user_id)
+                    ON DELETE CASCADE
             );
 
             CREATE TABLE IF NOT EXISTS batches (
@@ -57,8 +72,13 @@ public class DatabaseConnection {
                 quantity INTEGER NOT NULL CHECK (quantity >= 0),
                 expiry_date TEXT NOT NULL,
                 UNIQUE (product_id, batch_number),
-                FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE RESTRICT
+                FOREIGN KEY (product_id)
+                    REFERENCES products(product_id)
+                    ON DELETE RESTRICT
             );
+
+            CREATE INDEX IF NOT EXISTS idx_products_user_id
+                ON products(user_id);
 
             CREATE INDEX IF NOT EXISTS idx_batches_product_id
                 ON batches(product_id);
@@ -68,15 +88,26 @@ public class DatabaseConnection {
             """;
 
     private DatabaseConnection() {
+        // Prevent object creation.
     }
 
+    /**
+     * Returns a database connection.
+     */
     public static Connection getConnection() throws SQLException {
         if (!initialized) {
             initializeDatabase();
         }
-        return openRawConnection();
+
+        return openConnection();
     }
 
+    /**
+     * Creates the database and required tables if they do not exist.
+     *
+     * Existing database data is not deleted here.
+     * To start with an empty database, delete smartshelf.db once.
+     */
     public static synchronized void initializeDatabase()
             throws SQLException {
 
@@ -84,77 +115,85 @@ public class DatabaseConnection {
             return;
         }
 
-        ensureParentDirectoryExists(url);
+        createDatabaseDirectory();
 
-        String schemaSql = loadSqlOrFallback(
-                DEFAULT_SCHEMA_PATH,
-                FALLBACK_SCHEMA_SQL
-        );
+        String schema = readSchema();
 
-        try (Connection connection = openRawConnection()) {
-            executeSqlScript(connection, schemaSql);
-
-            // Remove the old Brand column from databases created earlier.
-            removeOldBrandColumn(connection);
-
-            initialized = true;
+        try (Connection connection = openConnection()) {
+            executeSqlScript(connection, schema);
         }
+
+        initialized = true;
     }
 
+    /**
+     * Loads sample data from database/sample_data.sql.
+     * This method is optional and is not called automatically.
+     */
     public static synchronized void loadSampleData()
             throws SQLException {
-
-        if (!Files.exists(DEFAULT_SAMPLE_DATA_PATH)) {
-            throw new SQLException(
-                    "Sample data file not found: "
-                            + DEFAULT_SAMPLE_DATA_PATH.toAbsolutePath()
-            );
-        }
 
         if (!initialized) {
             initializeDatabase();
         }
 
+        if (!Files.exists(SAMPLE_DATA_PATH)) {
+            throw new SQLException(
+                    "sample_data.sql was not found: "
+                            + SAMPLE_DATA_PATH.toAbsolutePath()
+            );
+        }
+
         try {
             String sampleSql = Files.readString(
-                    DEFAULT_SAMPLE_DATA_PATH,
+                    SAMPLE_DATA_PATH,
                     StandardCharsets.UTF_8
             );
 
-            try (Connection connection = openRawConnection()) {
+            try (Connection connection = openConnection()) {
                 executeSqlScript(connection, sampleSql);
             }
 
         } catch (IOException e) {
             throw new SQLException(
-                    "Failed to read sample_data.sql",
+                    "Could not read sample_data.sql.",
                     e
             );
         }
     }
 
-    public static synchronized void setDatabaseUrl(String customUrl) {
-        if (customUrl == null || customUrl.isBlank()) {
+    /**
+     * Changes the database URL.
+     */
+    public static synchronized void setDatabaseUrl(String newUrl) {
+        if (newUrl == null || newUrl.isBlank()) {
             throw new IllegalArgumentException(
-                    "Database URL cannot be blank."
+                    "Database URL cannot be empty."
             );
         }
 
-        url = customUrl;
+        databaseUrl = newUrl;
         initialized = false;
     }
 
+    /**
+     * Restores the default database URL.
+     */
     public static synchronized void resetToDefaultUrl() {
-        url = DEFAULT_URL;
+        databaseUrl = DEFAULT_URL;
         initialized = false;
     }
 
-    private static Connection openRawConnection()
+    /**
+     * Opens a raw SQLite connection and enables foreign keys.
+     */
+    private static Connection openConnection()
             throws SQLException {
 
-        ensureParentDirectoryExists(url);
+        createDatabaseDirectory();
 
-        Connection connection = DriverManager.getConnection(url);
+        Connection connection =
+                DriverManager.getConnection(databaseUrl);
 
         try (Statement statement = connection.createStatement()) {
             statement.execute("PRAGMA foreign_keys = ON");
@@ -163,101 +202,91 @@ public class DatabaseConnection {
         return connection;
     }
 
-    private static void removeOldBrandColumn(Connection connection)
+    /**
+     * Creates the database folder if it does not exist.
+     */
+    private static void createDatabaseDirectory()
             throws SQLException {
 
-        boolean brandExists = false;
-
-        try (Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery(
-                     "PRAGMA table_info(products)")) {
-
-            while (rs.next()) {
-                if ("brand".equalsIgnoreCase(rs.getString("name"))) {
-                    brandExists = true;
-                    break;
-                }
-            }
-        }
-
-        if (brandExists) {
-            try (Statement statement = connection.createStatement()) {
-                statement.execute(
-                        "ALTER TABLE products DROP COLUMN brand"
-                );
-            }
-        }
-    }
-
-    private static void ensureParentDirectoryExists(String jdbcUrl)
-            throws SQLException {
-
-        if (!jdbcUrl.startsWith("jdbc:sqlite:")) {
+        if (!databaseUrl.startsWith("jdbc:sqlite:")) {
             return;
         }
 
-        String dbPathPart =
-                jdbcUrl.substring("jdbc:sqlite:".length());
+        String filePath = databaseUrl.substring(
+                "jdbc:sqlite:".length()
+        );
 
-        if (dbPathPart.isBlank()
-                || ":memory:".equals(dbPathPart)
-                || dbPathPart.startsWith("file:")) {
+        if (filePath.isBlank()
+                || filePath.equals(":memory:")
+                || filePath.startsWith("file:")) {
             return;
         }
 
-        Path dbPath = Paths.get(dbPathPart);
+        Path dbPath = Paths.get(filePath);
         Path parent = dbPath.getParent();
 
-        if (parent != null && !Files.exists(parent)) {
+        if (parent != null) {
             try {
                 Files.createDirectories(parent);
             } catch (IOException e) {
                 throw new SQLException(
-                        "Failed to create database directory: " + parent,
+                        "Could not create database folder.",
                         e
                 );
             }
         }
     }
 
-    private static String loadSqlOrFallback(
-            Path path,
-            String fallback
-    ) {
-        if (Files.exists(path)) {
-            try {
-                return Files.readString(path, StandardCharsets.UTF_8);
-            } catch (IOException ignored) {
-                return fallback;
-            }
+    /**
+     * Reads database/schema.sql.
+     * Uses the built-in schema if the file is unavailable.
+     */
+    private static String readSchema() throws SQLException {
+
+        if (!Files.exists(SCHEMA_PATH)) {
+            return FRESH_SCHEMA;
         }
 
-        return fallback;
+        try {
+            return Files.readString(
+                    SCHEMA_PATH,
+                    StandardCharsets.UTF_8
+            );
+        } catch (IOException e) {
+            throw new SQLException(
+                    "Could not read database/schema.sql.",
+                    e
+            );
+        }
     }
 
+    /**
+     * Executes SQL statements from a script.
+     */
     private static void executeSqlScript(
             Connection connection,
             String script
     ) throws SQLException {
 
-        StringBuilder cleaned = new StringBuilder();
+        StringBuilder cleanedScript = new StringBuilder();
 
         for (String line : script.split("\\R")) {
-            String trimmed = line.trim();
+            String trimmedLine = line.trim();
 
-            if (!trimmed.startsWith("--")) {
-                cleaned.append(line).append('\n');
+            if (!trimmedLine.startsWith("--")) {
+                cleanedScript.append(line).append('\n');
             }
         }
 
-        String[] statements = cleaned.toString().split(";");
+        String[] statements =
+                cleanedScript.toString().split(";");
 
         try (Statement statement = connection.createStatement()) {
-            for (String rawSql : statements) {
-                String sql = rawSql.trim();
+            for (String sql : statements) {
+                String trimmedSql = sql.trim();
 
-                if (!sql.isEmpty()) {
-                    statement.execute(sql);
+                if (!trimmedSql.isEmpty()) {
+                    statement.execute(trimmedSql);
                 }
             }
         }

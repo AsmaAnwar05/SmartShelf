@@ -1,6 +1,7 @@
 
 package com.smartshelf.gui;
 
+import com.smartshelf.config.UserSession;
 import com.smartshelf.model.User;
 import com.smartshelf.service.AuthService;
 
@@ -66,15 +67,25 @@ public class GuiLauncher {
 
     private static void showDashboard(User user) {
 
+        if (user == null || user.getUserId() <= 0) {
+            JOptionPane.showMessageDialog(
+                    null, "Invalid user information.");
+            showLogin();
+            return;
+        }
+
+        UserSession.setUserId(user.getUserId());
+
         DashboardFrame dashboard = new DashboardFrame(
                 user,
-                GuiLauncher::showWelcome
+                () -> {
+                    UserSession.clear();
+                    showWelcome();
+                }
         );
 
         switchFrame(dashboard);
     }
-
-
 
     private static JFrame createFrame(String title) {
 
@@ -94,23 +105,5 @@ public class GuiLauncher {
 
         currentFrame = newFrame;
         newFrame.setVisible(true);
-    }
-
-    private static void showMessageScreen(
-            String message, String title) {
-
-        JFrame frame = createFrame(title);
-
-        JLabel label = new JLabel(
-                message,
-                SwingConstants.CENTER
-        );
-
-        label.setFont(
-                new Font("Arial", Font.BOLD, 20)
-        );
-
-        frame.add(label);
-        switchFrame(frame);
     }
 }

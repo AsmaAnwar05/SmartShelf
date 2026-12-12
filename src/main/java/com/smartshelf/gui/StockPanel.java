@@ -1,9 +1,10 @@
+
 package com.smartshelf.gui;
 
-import com.smartshelf.dao.ProductDAO;
-import com.smartshelf.model.Product;
 import com.smartshelf.model.Batch;
+import com.smartshelf.model.Product;
 import com.smartshelf.service.BatchService;
+import com.smartshelf.service.ProductService;
 import com.smartshelf.service.StockService;
 
 import javax.swing.*;
@@ -12,13 +13,12 @@ import java.util.List;
 
 public class StockPanel extends JFrame {
 
-    private final ProductDAO productDAO = new ProductDAO();
+    private final ProductService productService = new ProductService();
     private final BatchService batchService = new BatchService();
     private final StockService stockService = new StockService();
 
     private JComboBox<Product> productCombo;
     private JComboBox<Batch> batchCombo;
-
     private JLabel quantityLabel;
     private JTextField quantityField;
 
@@ -30,65 +30,49 @@ public class StockPanel extends JFrame {
     private void buildUI() {
 
         setTitle("SmartShelf - Stock Management");
-        setSize(650, 400);
+        setSize(700, 450);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
 
-        JPanel mainPanel = new JPanel(new GridLayout(6, 2, 12, 15));
-        mainPanel.setBorder(
-                BorderFactory.createEmptyBorder(30, 40, 30, 40)
-        );
-
-        JLabel heading = new JLabel("Stock Management");
-        heading.setFont(new Font("Arial", Font.BOLD, 24));
+        JPanel panel = new JPanel(new GridLayout(5, 2, 12, 15));
+        panel.setBorder(BorderFactory.createEmptyBorder(30, 40, 30, 40));
 
         productCombo = new JComboBox<>();
         batchCombo = new JComboBox<>();
-
         quantityLabel = new JLabel("Current Quantity: 0");
         quantityField = new JTextField();
 
-        JButton stockInButton = new JButton("Stock In");
-        JButton stockOutButton = new JButton("Stock Out");
+        JButton inButton = new JButton("Stock In");
+        JButton outButton = new JButton("Stock Out");
         JButton refreshButton = new JButton("Refresh");
 
-        mainPanel.add(heading);
-        mainPanel.add(new JLabel(""));
+        panel.add(new JLabel("Select Product:"));
+        panel.add(productCombo);
 
-        mainPanel.add(new JLabel("Select Product:"));
-        mainPanel.add(productCombo);
+        panel.add(new JLabel("Select Batch:"));
+        panel.add(batchCombo);
 
-        mainPanel.add(new JLabel("Select Batch:"));
-        mainPanel.add(batchCombo);
+        panel.add(new JLabel("Current Quantity:"));
+        panel.add(quantityLabel);
 
-        mainPanel.add(new JLabel("Current Quantity:"));
-        mainPanel.add(quantityLabel);
+        panel.add(new JLabel("Enter Quantity:"));
+        panel.add(quantityField);
 
-        mainPanel.add(new JLabel("Enter Quantity:"));
-        mainPanel.add(quantityField);
+        panel.add(inButton);
+        panel.add(outButton);
 
-        mainPanel.add(stockInButton);
-        mainPanel.add(stockOutButton);
-
-        add(mainPanel, BorderLayout.CENTER);
+        add(panel, BorderLayout.CENTER);
         add(refreshButton, BorderLayout.SOUTH);
 
-        // Product selection
-        productCombo.addActionListener(e -> loadBatches(-1));
-
-        // Batch selection
+        productCombo.addActionListener(e -> loadBatches());
         batchCombo.addActionListener(e -> updateQuantityLabel());
 
-        // Stock In
-        stockInButton.addActionListener(e -> updateStock(true));
+        inButton.addActionListener(e -> updateStock(true));
+        outButton.addActionListener(e -> updateStock(false));
 
-        // Stock Out
-        stockOutButton.addActionListener(e -> updateStock(false));
-
-        // Refresh
         refreshButton.addActionListener(e -> {
             loadProducts();
-            loadBatches(-1);
+            loadBatches();
         });
     }
 
@@ -96,7 +80,7 @@ public class StockPanel extends JFrame {
 
         productCombo.removeAllItems();
 
-        List<Product> products = productDAO.findAll();
+        List<Product> products = productService.getAllProducts();
 
         for (Product product : products) {
             productCombo.addItem(product);
@@ -109,8 +93,7 @@ public class StockPanel extends JFrame {
                     boolean selected, boolean focus) {
 
                 super.getListCellRendererComponent(
-                        list, value, index, selected, focus
-                );
+                        list, value, index, selected, focus);
 
                 if (value instanceof Product) {
                     setText(((Product) value).getProductName());
@@ -120,13 +103,10 @@ public class StockPanel extends JFrame {
             }
         });
 
-        if (productCombo.getItemCount() == 0) {
-            quantityLabel.setText("Current Quantity: 0");
-            batchCombo.removeAllItems();
-        }
+        loadBatches();
     }
 
-    private void loadBatches(int preferredBatchId) {
+    private void loadBatches() {
 
         batchCombo.removeAllItems();
 
@@ -137,10 +117,8 @@ public class StockPanel extends JFrame {
             return;
         }
 
-        List<Batch> batches =
-                batchService.getAvailableBatches(product.getProductId());
-
-        for (Batch batch : batches) {
+        for (Batch batch : batchService.getAvailableBatches(
+                product.getProductId())) {
             batchCombo.addItem(batch);
         }
 
@@ -151,8 +129,7 @@ public class StockPanel extends JFrame {
                     boolean selected, boolean focus) {
 
                 super.getListCellRendererComponent(
-                        list, value, index, selected, focus
-                );
+                        list, value, index, selected, focus);
 
                 if (value instanceof Batch) {
                     Batch batch = (Batch) value;
@@ -164,16 +141,6 @@ public class StockPanel extends JFrame {
             }
         });
 
-        if (preferredBatchId > 0) {
-            for (int i = 0; i < batchCombo.getItemCount(); i++) {
-                if (batchCombo.getItemAt(i).getBatchId()
-                        == preferredBatchId) {
-                    batchCombo.setSelectedIndex(i);
-                    break;
-                }
-            }
-        }
-
         updateQuantityLabel();
     }
 
@@ -181,13 +148,9 @@ public class StockPanel extends JFrame {
 
         Batch batch = (Batch) batchCombo.getSelectedItem();
 
-        if (batch == null) {
-            quantityLabel.setText("Current Quantity: 0");
-        } else {
-            quantityLabel.setText(
-                    "Current Quantity: " + batch.getQuantity()
-            );
-        }
+        quantityLabel.setText(batch == null
+                ? "Current Quantity: 0"
+                : "Current Quantity: " + batch.getQuantity());
     }
 
     private void updateStock(boolean stockIn) {
@@ -195,56 +158,41 @@ public class StockPanel extends JFrame {
         Batch batch = (Batch) batchCombo.getSelectedItem();
 
         if (batch == null) {
-            JOptionPane.showMessageDialog(
-                    this, "Please select a batch."
-            );
+            showError("Please select a batch.");
             return;
         }
 
         try {
             int quantity = Integer.parseInt(
-                    quantityField.getText().trim()
-            );
+                    quantityField.getText().trim());
 
-            boolean success;
-
-            if (stockIn) {
-                success = stockService.stockIn(
-                        batch.getBatchId(), quantity
-                );
-            } else {
-                success = stockService.stockOut(
-                        batch.getBatchId(), quantity
-                );
-            }
+            boolean success = stockIn
+                    ? stockService.stockIn(batch.getBatchId(), quantity)
+                    : stockService.stockOut(batch.getBatchId(), quantity);
 
             if (success) {
                 JOptionPane.showMessageDialog(
                         this,
-                        stockIn
-                                ? "Stock added successfully!"
-                                : "Stock removed successfully!"
-                );
+                        stockIn ? "Stock added successfully!"
+                                : "Stock removed successfully!");
 
                 quantityField.setText("");
-
-                loadBatches(batch.getBatchId());
+                loadBatches();
 
             } else {
-                JOptionPane.showMessageDialog(
-                        this, "Stock operation failed."
-                );
+                showError("Stock operation failed.");
             }
 
-        } catch (NumberFormatException e) {
-            JOptionPane.showMessageDialog(
-                    this, "Enter a valid quantity."
-            );
-
-        } catch (IllegalArgumentException e) {
-            JOptionPane.showMessageDialog(
-                    this, e.getMessage()
-            );
+        } catch (NumberFormatException ex) {
+            showError("Enter a valid quantity.");
+        } catch (IllegalArgumentException ex) {
+            showError(ex.getMessage());
         }
+    }
+
+    private void showError(String message) {
+        JOptionPane.showMessageDialog(
+                this, message, "SmartShelf",
+                JOptionPane.ERROR_MESSAGE);
     }
 }
